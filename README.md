@@ -31,6 +31,19 @@ separate compile step is needed. Playwright also downloads a Chromium
 build on install — if that gets skipped in your environment, run
 `npx playwright install chromium` once manually.
 
+On Arch Linux, install the AUR package instead, with your AUR helper or
+by hand:
+
+```bash
+yay -S classroom-session-sync-git   # or paru, or `makepkg -si` in its AUR repo
+```
+
+It uses Arch's `chromium` (installed as a dependency) instead of
+downloading Playwright's, and installs the systemd units for
+[syncing automatically](#optional-sync-automatically-linux-systemd).
+Remove an `npm install -g` copy first (`npm uninstall -g
+classroom-session-sync`).
+
 Prefer running from a clone instead of installing globally? Clone the
 repo, run `npm install`, then use `npm run config` / `npm run login` /
 `npm run sync` / `npm run sync-gist` in place of the `classroom-sync`
@@ -81,6 +94,10 @@ sudo pacman -S chromium   # or your distro's equivalent package
 classroom-sync config     # Browser → pick /usr/bin/chromium
 ```
 
+If you haven't picked a browser and Playwright's Chromium was never
+downloaded, `classroom-sync` uses the first Chromium or Chrome on your
+`PATH` on its own. That's how the AUR package works without any setup.
+
 The `config` menu lists any Chromium/Chrome it finds on your `PATH`,
 checks that the one you pick actually launches, and saves the choice for
 `login` and `run`. (The older `CLASSROOM_SYNC_BROWSER_CHANNEL` env var
@@ -107,7 +124,16 @@ itself as the secret.
 `systemd/` has a user service that runs `classroom-sync run` and a timer
 that starts it once a day. If the computer was off or asleep when a run
 was due, the timer runs it as soon as the computer is back. Get
-`classroom-sync run` working by hand first, then install them:
+`classroom-sync run` working by hand first.
+
+The AUR package installs both units already, so you only turn on the
+timer:
+
+```bash
+systemctl --user enable --now classroom-sync.timer
+```
+
+With an npm install, copy the units in first:
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -115,6 +141,11 @@ cp "$(npm root -g)/classroom-session-sync/systemd/"* ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now classroom-sync.timer
 ```
+
+Copies in `~/.config/systemd/user/` take precedence over the package's,
+so delete them if you switch to the AUR package. Drop-ins in
+`classroom-sync.service.d/`, like the ones below, keep working with
+either.
 
 systemd doesn't load your shell profile, so the service only finds
 `classroom-sync` and `node` in `/usr/bin` or `/usr/local/bin`. If

@@ -115,6 +115,11 @@ lifecycle script on `npm install -g`); when developing in a clone, use the
   Playwright's `channel: 'chromium'` means its own downloaded full
   Chromium build, not the system one. The legacy
   `CLASSROOM_SYNC_BROWSER_CHANNEL` env var overrides the saved browser.
+  With no browser saved, `defaultBrowserPath()` picks Playwright's own
+  Chromium if it's downloaded, else the first `SYSTEM_BROWSER_NAMES` hit
+  on PATH (`findOnPath`, shared with the TUI's browser menu). The AUR
+  package relies on this fallback, since it never downloads Playwright's
+  Chromium.
 - `src/types.ts` — shared `CalendarConfig` / `Settings` / `ParsedDate` /
   `ScrapedEvent` shapes used across the above.
 - `systemd/` — a user service (oneshot `classroom-sync run`) and a
@@ -123,7 +128,18 @@ lifecycle script on `npm install -g`); when developing in a clone, use the
   `$(npm root -g)/classroom-session-sync/systemd/`. They find the binary
   with `/usr/bin/env` and contain no absolute or per-user paths. PATH
   fixes (nvm etc.), Gist publishing, and clone setups are drop-ins
-  documented in the README, so keep the shipped units generic.
+  documented in the README, so keep the shipped units generic. The AUR
+  package installs them unmodified into `/usr/lib/systemd/user/`.
+- `aur/` — the `classroom-session-sync-git` AUR package (`PKGBUILD`,
+  `.SRCINFO`, `.install`); the AUR's own git repo is a copy of these
+  three files. It builds whatever is on GitHub's `main`, not the local
+  tree, so source changes reach it only once pushed. `npm ci
+  --ignore-scripts` skips `prepare` (Playwright's Chromium download); it
+  installs into `/usr/lib/node_modules/classroom-session-sync` with a
+  `/usr/bin/classroom-sync` symlink and depends on Arch's `chromium`.
+  After editing `PKGBUILD`, regenerate with `makepkg --printsrcinfo >
+  .SRCINFO` (run in `aur/`). Requires the `LICENSE` file at the repo
+  root (MIT must ship its text on Arch).
 
 ## Key constraints when touching the scraper (`src/sync.ts`)
 

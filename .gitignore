@@ -16,3 +16,9 @@ debug/
 calendars.json
 
 dist/
+
+# makepkg output from building the AUR package in aur/.
+aur/*
+!aur/PKGBUILD
+!aur/.SRCINFO
+!aur/*.install

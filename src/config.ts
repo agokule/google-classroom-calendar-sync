@@ -7,6 +7,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { chromium } from 'playwright';
 import { UserError } from './errors.js';
 import type { CalendarConfig, Settings } from './types.js';
 
@@ -99,13 +100,53 @@ export function gistToken(): { token: string; source: 'env' | 'settings' } | nul
  * Playwright's full Chromium build, not the system one) and branded
  * installs at their standard locations ("chrome", "msedge"). The
  * CLASSROOM_SYNC_BROWSER_CHANNEL env var predates the settings file and
- * still overrides it.
+ * still overrides it. With nothing picked, see defaultBrowserPath().
  */
 export function browserLaunchOptions(): { channel?: string; executablePath?: string } {
   const envChannel = process.env.CLASSROOM_SYNC_BROWSER_CHANNEL;
   if (envChannel) return { channel: envChannel };
   const { browserChannel, browserExecutablePath } = loadSettings();
-  return { channel: browserChannel, executablePath: browserExecutablePath };
+  if (browserChannel || browserExecutablePath) {
+    return { channel: browserChannel, executablePath: browserExecutablePath };
+  }
+  return { executablePath: defaultBrowserPath() };
+}
+
+// Checked in this order; findOnPath returns the first hit per name.
+export const SYSTEM_BROWSER_NAMES = ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
+
+/**
+ * The browser used when none has been picked: Playwright's own Chromium
+ * (undefined) if it's been downloaded, else the first system Chromium or
+ * Chrome on PATH. Distro packages (e.g. the AUR one) skip Playwright's
+ * download and depend on the distro's Chromium instead, and npm installs
+ * whose download was skipped would otherwise fail to launch at all.
+ */
+export function defaultBrowserPath(): string | undefined {
+  if (fs.existsSync(chromium.executablePath())) return undefined;
+  return findOnPath(SYSTEM_BROWSER_NAMES)[0];
+}
+
+export function isExecutable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** First match on $PATH for each name, skipping aliases of one already found. */
+export function findOnPath(names: string[]): string[] {
+  const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const found = new Map<string, string>(); // real path -> path as found
+  for (const name of names) {
+    const file = dirs.map((dir) => path.join(dir, name)).find(isExecutable);
+    if (!file) continue;
+    const real = fs.realpathSync(file);
+    if (!found.has(real)) found.set(real, file);
+  }
+  return [...found.values()];
 }
 
 export function timezone(): string {

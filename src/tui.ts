@@ -4,7 +4,6 @@
 // the individual commands. Every change is written to disk immediately.
 
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as p from '@clack/prompts';
 import { launchBrowser } from './browser.js';
 import {
@@ -13,8 +12,11 @@ import {
   OUTPUT_FILE,
   SESSION_FILE,
   SETTINGS_FILE,
-  browserLaunchOptions,
+  SYSTEM_BROWSER_NAMES,
+  defaultBrowserPath,
+  findOnPath,
   gistToken,
+  isExecutable,
   loadCalendars,
   loadSettings,
   monthsToWalk,
@@ -29,9 +31,6 @@ import { sync, type SyncReporter } from './sync.js';
 import type { CalendarConfig, Settings } from './types.js';
 
 const BACK = 'back';
-
-// Checked in this order; the first hit per name is offered as a choice.
-const SYSTEM_BROWSER_NAMES = ['chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
 
 type MenuChoice =
   | 'classrooms' | 'token' | 'browser' | 'timezone' | 'months'
@@ -361,10 +360,14 @@ async function chooseBrowser(): Promise<void> {
   const { browserChannel, browserExecutablePath } = loadSettings();
   const current = browserExecutablePath
     ? `path:${browserExecutablePath}`
-    : browserChannel ? `channel:${browserChannel}` : 'bundled';
+    : browserChannel ? `channel:${browserChannel}` : 'auto';
 
   const options: p.Option<string>[] = [
-    { value: 'bundled', label: "Playwright's bundled Chromium", hint: 'default' },
+    {
+      value: 'auto',
+      label: `Automatic: ${describeDefaultBrowser()}`,
+      hint: "default; Playwright's own Chromium if it's downloaded, else the first one on your PATH",
+    },
     ...findOnPath(SYSTEM_BROWSER_NAMES).map((file) => ({
       value: `path:${file}`,
       label: file,
@@ -412,35 +415,18 @@ async function chooseBrowser(): Promise<void> {
 }
 
 function describeBrowser(): string {
-  const { channel, executablePath } = browserLaunchOptions();
-  if (process.env.CLASSROOM_SYNC_BROWSER_CHANNEL) return `channel "${channel}" (from env)`;
-  if (executablePath) return executablePath;
-  if (channel === 'chrome') return 'Google Chrome';
-  if (channel === 'msedge') return 'Microsoft Edge';
-  if (channel) return `channel "${channel}"`;
-  return "Playwright's bundled Chromium";
+  const envChannel = process.env.CLASSROOM_SYNC_BROWSER_CHANNEL;
+  if (envChannel) return `channel "${envChannel}" (from env)`;
+  const { browserChannel, browserExecutablePath } = loadSettings();
+  if (browserExecutablePath) return browserExecutablePath;
+  if (browserChannel === 'chrome') return 'Google Chrome';
+  if (browserChannel === 'msedge') return 'Microsoft Edge';
+  if (browserChannel) return `channel "${browserChannel}"`;
+  return `automatic (${describeDefaultBrowser()})`;
 }
 
-function isExecutable(file: string): boolean {
-  try {
-    fs.accessSync(file, fs.constants.X_OK);
-    return fs.statSync(file).isFile();
-  } catch {
-    return false;
-  }
-}
-
-/** First match on $PATH for each name, skipping aliases of one already found. */
-function findOnPath(names: string[]): string[] {
-  const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
-  const found = new Map<string, string>(); // real path -> path as found
-  for (const name of names) {
-    const file = dirs.map((dir) => path.join(dir, name)).find(isExecutable);
-    if (!file) continue;
-    const real = fs.realpathSync(file);
-    if (!found.has(real)) found.set(real, file);
-  }
-  return [...found.values()];
+function describeDefaultBrowser(): string {
+  return defaultBrowserPath() ?? "Playwright's bundled Chromium";
 }
 
 // --- Timezone & months ----------------------------------------------------
